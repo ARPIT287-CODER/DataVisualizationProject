@@ -11,7 +11,7 @@ Interactive Dash & Plotly dashboard for analyzing Airbnb listings data.
 
 ## Deploying on Render
 
-This repository includes [render.yaml](render.yaml) and exposes `server = app.server` in `app.py`:
+`app.py` exposes `server = app.server` and `requirements.txt` includes `gunicorn`:
 
 - **Build Command:** `pip install -r requirements.txt`
 - **Start Command:** `gunicorn app:server`
