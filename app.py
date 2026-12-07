@@ -117,12 +117,22 @@ def build_figures(filtered_df: pd.DataFrame) -> tuple:
     else:
         room_fig = px.scatter(title="Room type column unavailable")
 
+    center = (
+        {
+            "lat": float(filtered_df["latitude"].mean()),
+            "lon": float(filtered_df["longitude"].mean()),
+        }
+        if not filtered_df.empty
+        else {"lat": 19.4326, "lon": -99.1332}
+    )
+
     location_fig = px.scatter_map(
         filtered_df,
         lat="latitude",
         lon="longitude",
         color="price",
         hover_data=["minimum_nights"],
+        center=center,
         zoom=10,
         title="Airbnb Listings Location",
         height=550,
