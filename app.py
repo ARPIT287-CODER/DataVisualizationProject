@@ -1,204 +1,165 @@
 import pandas as pd
 import plotly.express as px
-from dash import Dash, html, dcc, Input, Output
+from dash import Dash, Input, Output, dcc, html
 
-# Step 1: Load dataset
-url = "https://raw.githubusercontent.com/Coding-with-Adam/Dash-by-Plotly/master/Other/Monterrey/airbnb.csv"
-
-df = pd.read_csv(url)
-
-print("Dataset loaded successfully")
-print("Shape:", df.shape)
-print("Columns:", df.columns.tolist())
-
-# Step 2: Check required columns
-required_columns = [
-    'latitude', 'longitude', 'price', 'minimum_nights'
-]
-
-missing = [c for c in required_columns if c not in df.columns]
-
-if missing:
-    raise ValueError(f"Missing columns: {missing}")
-
-# Step 3: Clean dataset
-df = df.dropna(subset=required_columns)
-
-df['price'] = pd.to_numeric(df['price'], errors='coerce')
-df['minimum_nights'] = pd.to_numeric(
-    df['minimum_nights'], errors='coerce'
+DATA_URL = (
+    "https://raw.githubusercontent.com/Coding-with-Adam/Dash-by-Plotly/"
+    "master/Other/Monterrey/airbnb.csv"
 )
+REQUIRED_COLUMNS = ["latitude", "longitude", "price", "minimum_nights"]
+PRICE_QUANTILE = 0.95
 
-df = df.dropna(subset=['price', 'minimum_nights'])
+CONTAINER_STYLE = {"padding": "20px", "fontFamily": "Arial"}
+TITLE_STYLE = {"textAlign": "center", "color": "#2c3e50"}
+STATS_ROW_STYLE = {
+    "display": "flex",
+    "justifyContent": "space-around",
+    "textAlign": "center",
+}
+CHARTS_ROW_STYLE = {"display": "flex", "width": "100%", "gap": "10px"}
+HALF_CHART_STYLE = {"width": "50%", "height": "400px"}
+MAP_CHART_STYLE = {"width": "100%", "height": "550px"}
 
-# Step 4: Create Dash application
-app = Dash(__name__)
-server = app.server
 
-# Step 5: Create layout
-app.layout = html.Div([
+def load_and_clean_data(url: str) -> pd.DataFrame:
+    """Load the Airbnb CSV dataset and validate/clean required columns."""
+    data = pd.read_csv(url)
 
-    html.H1(
-        "Airbnb Data Analysis Dashboard",
-        style={'textAlign': 'center', 'color': '#2c3e50'}
-    ),
+    missing = [col for col in REQUIRED_COLUMNS if col not in data.columns]
+    if missing:
+        raise ValueError(f"Missing columns: {missing}")
 
-    html.Hr(),
+    data = data.dropna(subset=REQUIRED_COLUMNS).copy()
+    data["price"] = pd.to_numeric(data["price"], errors="coerce")
+    data["minimum_nights"] = pd.to_numeric(data["minimum_nights"], errors="coerce")
+    return data.dropna(subset=["price", "minimum_nights"])
 
-    # Summary statistics
-    html.Div([
 
-        html.Div([
-            html.H3("Total Listings"),
-            html.H2(id='total-listings')
-        ]),
+def get_room_options(data: pd.DataFrame) -> list[dict[str, str]]:
+    """Build dropdown options for available room types."""
+    options = [{"label": "All Rooms", "value": "All"}]
+    if "room_type" not in data.columns:
+        return options
 
-        html.Div([
-            html.H3("Average Price"),
-            html.H2(id='average-price')
-        ]),
+    rooms = sorted(data["room_type"].dropna().unique())
+    return options + [{"label": str(room), "value": room} for room in rooms]
 
-        html.Div([
-            html.H3("Average Minimum Nights"),
-            html.H2(id='average-nights')
-        ])
 
-    ], style={
-        'display': 'flex',
-        'justifyContent': 'space-around',
-        'textAlign': 'center'
-    }),
+def create_stat_card(title: str, value_id: str) -> html.Div:
+    """Create a summary KPI card."""
+    return html.Div([html.H3(title), html.H2(id=value_id)])
 
-    html.Hr(),
 
-    # Room type filter
-    html.Label("Select Room Type"),
+def build_layout(data: pd.DataFrame) -> html.Div:
+    """Build the Dash application layout."""
+    max_price = int(data["price"].quantile(PRICE_QUANTILE))
 
-    dcc.Dropdown(
-        id='room-filter',
-        options=[
-                    {'label': 'All Rooms', 'value': 'All'}
-                ] + [
-                    {'label': str(room), 'value': room}
-                    for room in sorted(df['room_type'].dropna().unique())
-                ] if 'room_type' in df.columns else [
-            {'label': 'All Rooms', 'value': 'All'}
+    return html.Div(
+        [
+            html.H1("Airbnb Data Analysis Dashboard", style=TITLE_STYLE),
+            html.Hr(),
+            html.Div(
+                [
+                    create_stat_card("Total Listings", "total-listings"),
+                    create_stat_card("Average Price", "average-price"),
+                    create_stat_card("Average Minimum Nights", "average-nights"),
+                ],
+                style=STATS_ROW_STYLE,
+            ),
+            html.Hr(),
+            html.Label("Select Room Type"),
+            dcc.Dropdown(
+                id="room-filter",
+                options=get_room_options(data),
+                value="All",
+                clearable=False,
+            ),
+            html.Br(),
+            html.Label("Select Maximum Price"),
+            dcc.Slider(
+                id="price-filter",
+                min=0,
+                max=max_price,
+                step=10,
+                value=max_price,
+                marks=None,
+                tooltip={"placement": "bottom", "always_visible": True},
+            ),
+            html.Br(),
+            html.Div(
+                [
+                    dcc.Graph(id="price-chart", style=HALF_CHART_STYLE),
+                    dcc.Graph(id="room-chart", style=HALF_CHART_STYLE),
+                ],
+                style=CHARTS_ROW_STYLE,
+            ),
+            dcc.Graph(id="location-chart", style=MAP_CHART_STYLE),
         ],
-        value='All',
-        clearable=False
-    ),
-
-    html.Br(),
-
-    # Price filter
-    html.Label("Select Maximum Price"),
-
-    dcc.Slider(
-        id='price-filter',
-        min=0,
-        max=int(df['price'].quantile(0.95)),
-        step=10,
-        value=int(df['price'].quantile(0.95)),
-        marks=None,
-        tooltip={"placement": "bottom", "always_visible": True}
-    ),
-
-    html.Br(),
-
-    # Charts
-    html.Div([
-
-        dcc.Graph(
-            id='price-chart',
-            style={'width': '50%', 'height': '400px'}
-        ),
-
-        dcc.Graph(
-            id='room-chart',
-            style={'width': '50%', 'height': '400px'}
-        )
-
-    ], style={
-        'display': 'flex',
-        'width': '100%',
-        'gap': '10px'
-    }),
-
-    # Location chart
-    dcc.Graph(
-        id='location-chart',
-        style={'width': '100%', 'height': '550px'}
+        style=CONTAINER_STYLE,
     )
 
-], style={
-    'padding': '20px',
-    'fontFamily': 'Arial'
-})
 
-
-# Step 6: Create callback
-@app.callback(
-    Output('total-listings', 'children'),
-    Output('average-price', 'children'),
-    Output('average-nights', 'children'),
-    Output('price-chart', 'figure'),
-    Output('room-chart', 'figure'),
-    Output('location-chart', 'figure'),
-    Input('room-filter', 'value'),
-    Input('price-filter', 'value')
-)
-def update_dashboard(selected_room, max_price):
-
-    filtered_df = df[df['price'] <= max_price].copy()
-
-    if selected_room != 'All' and 'room_type' in df.columns:
-        filtered_df = filtered_df[
-            filtered_df['room_type'] == selected_room
-        ]
-
-    # Summary statistics
-    total = len(filtered_df)
-
-    avg_price = (
-        filtered_df['price'].mean()
-        if total else 0
-    )
-
-    avg_nights = (
-        filtered_df['minimum_nights'].mean()
-        if total else 0
-    )
-
-    # Chart 1: Price distribution
+def build_figures(filtered_df: pd.DataFrame) -> tuple:
+    """Build price, room type, and geographic figures for the filtered data."""
     price_fig = px.histogram(
         filtered_df,
-        x='price',
-        title='Airbnb Price Distribution',
-        nbins=30
+        x="price",
+        title="Airbnb Price Distribution",
+        nbins=30,
     )
 
-    # Chart 2: Room type distribution
-    if 'room_type' in filtered_df.columns:
+    if "room_type" in filtered_df.columns:
         room_fig = px.pie(
             filtered_df,
-            names='room_type',
-            title='Listings by Room Type'
+            names="room_type",
+            title="Listings by Room Type",
         )
     else:
-        room_fig = px.scatter(title='Room type column unavailable')
+        room_fig = px.scatter(title="Room type column unavailable")
 
-    # Chart 3: Geographic distribution
     location_fig = px.scatter_map(
         filtered_df,
-        lat='latitude',
-        lon='longitude',
-        color='price',
-        hover_data=['minimum_nights'],
+        lat="latitude",
+        lon="longitude",
+        color="price",
+        hover_data=["minimum_nights"],
         zoom=10,
-        title='Airbnb Listings Location',
+        title="Airbnb Listings Location",
         height=550,
-        map_style="open-street-map"
+        map_style="open-street-map",
     )
+
+    return price_fig, room_fig, location_fig
+
+
+df = load_and_clean_data(DATA_URL)
+
+app = Dash(__name__)
+server = app.server
+app.layout = build_layout(df)
+
+
+@app.callback(
+    Output("total-listings", "children"),
+    Output("average-price", "children"),
+    Output("average-nights", "children"),
+    Output("price-chart", "figure"),
+    Output("room-chart", "figure"),
+    Output("location-chart", "figure"),
+    Input("room-filter", "value"),
+    Input("price-filter", "value"),
+)
+def update_dashboard(selected_room: str, max_price: float) -> tuple:
+    """Filter listings and update KPI cards and charts."""
+    filtered_df = df[df["price"] <= max_price]
+    if selected_room != "All" and "room_type" in df.columns:
+        filtered_df = filtered_df[filtered_df["room_type"] == selected_room]
+
+    total = len(filtered_df)
+    avg_price = filtered_df["price"].mean() if total else 0
+    avg_nights = filtered_df["minimum_nights"].mean() if total else 0
+
+    price_fig, room_fig, location_fig = build_figures(filtered_df)
 
     return (
         f"{total:,}",
@@ -206,10 +167,9 @@ def update_dashboard(selected_room, max_price):
         f"{avg_nights:.1f}",
         price_fig,
         room_fig,
-        location_fig
+        location_fig,
     )
 
 
-# Step 7: Run application
-if __name__ == '__main__':
+if __name__ == "__main__":
     app.run(debug=True)
